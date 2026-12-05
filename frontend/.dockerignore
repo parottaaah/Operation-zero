@@ -1,0 +1,19 @@
+# Build output / dependencies are produced inside the image, never copied from
+# the host (host node_modules contain platform-specific binaries).
+node_modules/
+dist/
+.vite/
+
+# Never bake local configuration or secrets into an image.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Version control and local artefacts.
+.git/
+.gitignore
+*.log
+.DS_Store
+Thumbs.db

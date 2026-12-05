@@ -1,0 +1,30 @@
+# Runtime data is a volume, never image content. This also excludes any local
+# SQLite databases and generated reports.
+data/
+
+# Python build/runtime artefacts. The ``**/`` prefix is required: a bare
+# ``__pycache__/`` only matches the context root, not nested packages.
+**/__pycache__/
+**/*.py[cod]
+**/*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Never bake local configuration or secrets into an image.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Version control.
+.git/
+.gitignore
+.DS_Store
+Thumbs.db
