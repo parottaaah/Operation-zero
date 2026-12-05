@@ -120,8 +120,8 @@ Additional platform endpoints: `GET /healthz`, `GET /readyz`, `GET /metrics`, `G
 
 ## 4. Frontend surface
 
-Source: PRD §6 UX key screens and the 10-view navigation. The frontend is React 18.3 +
-TypeScript 5.9 (strict) + Vite 8.4 with hand-written CSS. Line numbers are from `eb83aa3`.
+Source: PRD §6 UX key screens and the 10-view navigation. The frontend is React 19.3 +
+TypeScript 7.0 (strict) + Vite 8.4 with hand-written CSS. Line numbers are from `eb83aa3`.
 
 | View | Status | Evidence | Gap |
 | :--- | :---: | :--- | :--- |
