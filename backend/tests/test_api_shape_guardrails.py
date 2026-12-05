@@ -49,9 +49,6 @@ DICT_FIELD_ALLOWLIST = {
     "EvidenceLinkOut.metadata_json": "evidence snippet captured from a log/health/deployment row",
     "IncidentEventOut.metadata_json": "per-event-type transition detail",
     "LogEventOut.attributes": "arbitrary ingested log attributes, redacted but not schema-bound",
-    "IntegrationOut.config": (
-        "TODO(#52): replaced by the typed IntegrationConfigOut; delete this entry when #52 merges"
-    ),
 }
 
 #: ``METHOD path`` for operations whose 200/201 body is an untyped object. Each entry
