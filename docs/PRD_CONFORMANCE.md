@@ -5,11 +5,15 @@
 - **PRD:** `operation_zero_product_requirements_document.md` (repo root)
 - **Scope:** the 10 MVP acceptance criteria, the 16 core entities and the core API surface in PRD §6 and §9, checked against the backend, tests, frontend routes and CI.
 - **This document is read-only evidence.** It does not change application code.
-- **Last verified:** 2026-12-05 at `eb83aa3` (post-#38). `python -m pytest` on Python 3.12:
-  **111 passed, 1 skipped**. Frontend routes: 5 of the 10 navigation views are real screens
-  (Overview, Services, Logs, Alerts, Incidents) plus the incident detail route and the two auth
+- **Last verified:** 2026-12-05 at `ea78796` (service detail and health history). Frontend, measured
+  on this commit: `cd frontend && npm test` → **6 files, 60 tests passed**; `npm run build` passes
+  (bundle 360.50 kB raw / 107.08 kB gzip); `npm audit --omit=dev` → 0 vulnerabilities. Routes:
+  5 of the 10 navigation views are real screens (Overview, Services, Logs, Alerts, Incidents), and
+  they now include the **service detail** route and the incident detail route, plus the two auth
   screens; **5 routes still render `PlannedPage`** (Deployments, Security, Integrations, Reports,
-  Settings). The notification centre and service detail are also absent.
+  Settings). The notification centre is still absent. The backend suite was not re-run for this
+  change: no backend file is touched by it (last recorded run: **111 passed, 1 skipped** at
+  `eb83aa3`).
 - **Single source of truth:** this document owns the current test count and screen status.
   `README.md` links here instead of repeating a number.
 
@@ -35,10 +39,10 @@ A PASS is never based on a README claim or a planned screen. Where a frontend sc
 | Gap register | 5 | 5 | 5 | 1 open decision |
 
 **Overall:** the backend MVP is implemented and tested, and the control room now covers every
-operational workflow except five views. Sign-in, register, overview, services, logs, alerts, the
-incident queue and the incident room are real screens. **Five routes still render `PlannedPage`**
-(deployments, security, integrations, reports, settings); the notification centre and service
-detail history are also missing. The full suite runs on SQLite and PostgreSQL in CI. Remaining
+operational workflow except five views. Sign-in, register, overview, services, service detail with
+health history, logs, alerts, the incident queue and the incident room are real screens. **Five
+routes still render `PlannedPage`** (deployments, security, integrations, reports, settings); the
+notification centre is also missing. The full suite runs on SQLite and PostgreSQL in CI. Remaining
 gaps are those screens, reproducibility, container smoke and the follow-ups below.
 
 ---
@@ -121,7 +125,9 @@ Additional platform endpoints: `GET /healthz`, `GET /readyz`, `GET /metrics`, `G
 ## 4. Frontend surface
 
 Source: PRD §6 UX key screens and the 10-view navigation. The frontend is React 19.3 +
-TypeScript 7.0 (strict) + Vite 8.4 with hand-written CSS. Line numbers are from `eb83aa3`.
+TypeScript 7.0 (strict) + Vite 8.4 with hand-written CSS. Line numbers are from `eb83aa3`; the
+service detail row was added at `ea78796`, where the route lines below shifted by one. The route
+path in `App.tsx` is the authority where a line reference is stale.
 
 | View | Status | Evidence | Gap |
 | :--- | :---: | :--- | :--- |
@@ -196,7 +202,7 @@ Additional follow-ups opened after this audit:
 
 ## 5b. UI completion update (post-#38)
 
-Verified 2026-12-05 at `eb83aa3`.
+Verified 2026-12-05 at `ea78796` (service detail), on top of `eb83aa3` (incident room).
 
 | Area | Status | Evidence |
 | :--- | :---: | :--- |
@@ -207,8 +213,10 @@ Verified 2026-12-05 at `eb83aa3`.
 | Service detail / health history | **PASS** | `frontend/src/pages/ServiceDetailPage.tsx`; route `services/:serviceId`; feeds on `GET /services/{id}/health`, `/alerts?service_id=`, `/incidents?service_id=` |
 | Deployments, Security, Integrations, Reports, Settings | **MISSING** | `frontend/src/App.tsx` renders `PlannedPage` |
 
-Frontend build at this commit: `npm ci && npm run build` passes (TypeScript 5.9, Vite 8.4,
-React 18.3, React Router 7.18). CI is green on `main` for `CI` and `CodeQL` at `eb83aa3`.
+Frontend build at `ea78796`: `npm run build` passes with the stack in `frontend/package.json`
+(TypeScript 7.0, Vite 8.4, React 19.3, React Router 7.18). Frontend unit tests exist since #48:
+`npm test` runs Vitest + Testing Library over 6 files. CI is green on `main` for `CI` and
+`CodeQL` at `2ac4473`.
 
 **Remaining screens:** 5 planned views (deployments, security, integrations, reports, settings),
 plus the notification centre.
