@@ -110,3 +110,45 @@ def test_openapi_contract_contains_mvp_surface(client):
         assert path in paths, path
         assert method in paths[path], f"{method.upper()} {path}"
     assert spec["info"]["title"] == "OPERATION ZERO"
+
+
+def test_openapi_contract_covers_the_deployment_context_surface(client):
+    """The additive deployment/integration surface is pinned deliberately.
+
+    This is the snapshot guard: if a field is renamed, a filter is dropped or the
+    integration config goes back to being an untyped bag, this test fails first.
+    """
+    spec = client.get("/openapi.json").json()
+    paths = spec["paths"]
+
+    deployment_events = paths["/api/v1/workspaces/{workspace_id}/deployment-events"]["get"]
+    event_params = {param["name"] for param in deployment_events["parameters"]}
+    assert {"repository", "event_type", "service_id", "limit", "cursor"} <= event_params
+
+    deployments = paths["/api/v1/workspaces/{workspace_id}/deployments"]["get"]
+    context_params = {param["name"] for param in deployments["parameters"]}
+    assert {"repository", "event_type", "service_id", "limit"} <= context_params
+
+    schemas = spec["components"]["schemas"]
+
+    # IntegrationOut.config is a typed, allowlisted object, not a free-form dict.
+    config_schema = schemas["IntegrationOut"]["properties"]["config"]
+    assert config_schema["$ref"].endswith("/IntegrationConfigOut")
+    assert set(schemas["IntegrationConfigOut"]["properties"]) == {
+        "requested_repository",
+        "default_branch",
+        "private",
+        "webhook_url",
+    }
+    assert "last_tested_at" in schemas["IntegrationOut"]["properties"]
+
+    # No response schema may ever expose token material.
+    for name in ("IntegrationOut", "IntegrationConfigOut"):
+        assert [prop for prop in schemas[name]["properties"] if "secret" in prop.lower()] == []
+        assert [prop for prop in schemas[name]["properties"] if "token" in prop.lower()] == []
+
+    # Services expose the repository link that the deployment filters resolve.
+    service_props = schemas["ServiceOut"]["properties"]
+    assert "repository_full_name" in service_props
+    assert "repository_full_name" in schemas["ServiceCreate"]["properties"]
+    assert "repository_full_name" in schemas["ServiceUpdate"]["properties"]
