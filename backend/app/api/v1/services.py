@@ -98,6 +98,7 @@ def create_service(
         environment=payload.environment,
         description=payload.description,
         owner_team=payload.owner_team,
+        repository_full_name=payload.repository_full_name,
         status=ServiceStatus.UNKNOWN,
         ingestion_key_hash=key_hash,
         ingestion_key_last4=last4,
@@ -130,7 +131,11 @@ def create_service(
         target_type="service",
         target_id=service.id,
         request_id=context.request_id,
-        metadata={"name": name, "environment": payload.environment.value},
+        metadata={
+            "name": name,
+            "environment": payload.environment.value,
+            "repository_full_name": payload.repository_full_name or "",
+        },
     )
     db.commit()
     db.refresh(service)

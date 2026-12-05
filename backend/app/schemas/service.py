@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 
 from pydantic import Field, field_validator
@@ -54,12 +55,35 @@ class HealthCheckOut(APIModel):
     updated_at: UtcDateTime
 
 
+#: GitHub's own owner/repository character set. Deliberately narrow: this value is
+#: used to match webhook deliveries, so a loose string would silently match nothing.
+_REPOSITORY_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+
+
+def _normalise_repository(value: str | None) -> str | None:
+    """Trim, treat empty as "no repository linked", and reject anything not owner/name."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if not _REPOSITORY_PATTERN.match(cleaned):
+        raise ValueError("repository_full_name must look like owner/repository")
+    return cleaned
+
+
 class ServiceCreate(APIModel):
     name: str = Field(min_length=1, max_length=160)
     environment: Environment = Environment.PRODUCTION
     description: str = Field(default="", max_length=4000)
     owner_team: str = Field(default="", max_length=120)
+    repository_full_name: str | None = Field(default=None, max_length=200)
     health_check: HealthCheckConfigIn | None = None
+
+    @field_validator("repository_full_name")
+    @classmethod
+    def valid_repository(cls, value: str | None) -> str | None:
+        return _normalise_repository(value)
 
 
 class ServiceUpdate(APIModel):
@@ -67,6 +91,12 @@ class ServiceUpdate(APIModel):
     status: ServiceStatus | None = None
     description: str | None = Field(default=None, max_length=4000)
     owner_team: str | None = Field(default=None, max_length=120)
+    repository_full_name: str | None = Field(default=None, max_length=200)
+
+    @field_validator("repository_full_name")
+    @classmethod
+    def valid_repository(cls, value: str | None) -> str | None:
+        return _normalise_repository(value)
 
 
 class ServiceOut(APIModel):
@@ -77,6 +107,7 @@ class ServiceOut(APIModel):
     environment: Environment
     description: str
     owner_team: str
+    repository_full_name: str | None = None
     status: ServiceStatus
     last_checked_at: UtcDateTime | None = None
     ingestion_key_last4: str

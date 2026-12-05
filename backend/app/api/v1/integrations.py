@@ -222,33 +222,68 @@ def _deployment_event_filters(
     return filters
 
 
-def _deployment_cursor_scope(*, repository: str | None, event_type: str | None) -> str | None:
+def _deployment_cursor_scope(
+    *, repository: str | None, event_type: str | None, service_repository: str | None = None
+) -> str | None:
     """Fingerprint of the active filters, embedded in the cursor.
 
     A cursor minted for one filter set is rejected with another, so changing a filter
-    mid-listing can never skip or repeat rows.
+    mid-listing can never skip or repeat rows. A service filter contributes the
+    repository it resolved to, so the cursor also dies if that link changes.
     """
     parts = []
     if repository:
         parts.append(f"repository={repository}")
     if event_type:
         parts.append(f"event_type={event_type}")
+    if service_repository:
+        parts.append(f"service_repository={service_repository}")
     return "&".join(parts) or None
+
+
+def _resolve_service_repository(db: Session, workspace_id: uuid.UUID, service_id: uuid.UUID) -> str | None:
+    """Return the service's linked repository, or 404 when it is not in this workspace.
+
+    404 (never 403) is the tenancy contract: a caller cannot distinguish an unknown id
+    from another tenant's id, and no data is returned either way.
+    """
+    from app.models.service import Service
+
+    service = db.get(Service, service_id)
+    if service is None or service.workspace_id != workspace_id:
+        raise NotFound("service not found")
+    return service.repository_full_name
 
 
 @router.get("/workspaces/{workspace_id}/deployments", response_model=DeploymentContextOut)
 def deployment_context(
     repository: str | None = Query(default=None, max_length=200),
     event_type: str | None = Query(default=None, max_length=80),
+    service_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     context: WorkspaceContext = Depends(require(Permission.SERVICES_READ)),
     db: Session = Depends(get_db),
 ) -> DeploymentContextOut:
-    query = db.query(WebhookEvent).filter(
-        WebhookEvent.signature_verified.is_(True),
-        *_deployment_event_filters(context.workspace_id, repository=repository, event_type=event_type),
+    filters = _deployment_event_filters(context.workspace_id, repository=repository, event_type=event_type)
+    matches_nothing = False
+    if service_id is not None:
+        linked = _resolve_service_repository(db, context.workspace_id, service_id)
+        if linked:
+            filters.append(WebhookEvent.repository_full_name == linked)
+        else:
+            # The service exists but has no repository linked: nothing can be attributed
+            # to it, and falling back to "all events" would be misleading.
+            matches_nothing = True
+
+    events = (
+        []
+        if matches_nothing
+        else db.query(WebhookEvent)
+        .filter(WebhookEvent.signature_verified.is_(True), *filters)
+        .order_by(WebhookEvent.occurred_at.desc())
+        .limit(limit)
+        .all()
     )
-    events = query.order_by(WebhookEvent.occurred_at.desc()).limit(limit).all()
     integrations = (
         db.query(Integration)
         .filter(
@@ -268,6 +303,7 @@ def deployment_context(
 def list_deployment_events(
     repository: str | None = Query(default=None, max_length=200),
     event_type: str | None = Query(default=None, max_length=80),
+    service_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = None,
     context: WorkspaceContext = Depends(require(Permission.SERVICES_READ)),
@@ -275,15 +311,25 @@ def list_deployment_events(
 ) -> CursorPage[WebhookEventOut]:
     from app.core.pagination import paginate
 
+    filters = _deployment_event_filters(context.workspace_id, repository=repository, event_type=event_type)
+    service_repository = None
+    if service_id is not None:
+        service_repository = _resolve_service_repository(db, context.workspace_id, service_id)
+        if not service_repository:
+            return CursorPage(items=[], next_cursor=None, has_more=False)
+        filters.append(WebhookEvent.repository_full_name == service_repository)
+
     # Additive: no filters sends exactly the query this endpoint always sent.
     rows, next_cursor = paginate(
         db,
         WebhookEvent,
-        filters=_deployment_event_filters(context.workspace_id, repository=repository, event_type=event_type),
+        filters=filters,
         order_column=WebhookEvent.received_at,
         limit=limit,
         cursor=cursor,
-        cursor_scope=_deployment_cursor_scope(repository=repository, event_type=event_type),
+        cursor_scope=_deployment_cursor_scope(
+            repository=repository, event_type=event_type, service_repository=service_repository
+        ),
     )
     return CursorPage(
         items=[WebhookEventOut.model_validate(row) for row in rows],

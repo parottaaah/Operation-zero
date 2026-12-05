@@ -613,3 +613,103 @@ def test_deployment_context_accepts_the_same_filters(client, owner, session_fact
     assert response.status_code == 200, response.text
     returned = [event["id"] for event in response.json()["events"]]
     assert returned == [payments[0]]
+
+
+def _create_service(client, tenant, name, repository=None):
+    payload = {"name": name, "environment": "production", "owner_team": "platform"}
+    if repository is not None:
+        payload["repository_full_name"] = repository
+    response = client.post(tenant.url("/services"), headers=tenant.headers, json=payload)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_service_repository_link_round_trips(client, owner):
+    service = _create_service(client, owner, "payments-api", "acme/payments")
+    assert service["repository_full_name"] == "acme/payments"
+
+    updated = client.patch(
+        owner.url(f"/services/{service['id']}"),
+        headers=owner.headers,
+        json={"repository_full_name": "acme/payments-v2"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["repository_full_name"] == "acme/payments-v2"
+
+    cleared = client.patch(
+        owner.url(f"/services/{service['id']}"),
+        headers=owner.headers,
+        json={"repository_full_name": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["repository_full_name"] is None
+
+    # Unlinked by default, and the field is always present in the payload.
+    bare = _create_service(client, owner, "no-repo-api")
+    assert bare["repository_full_name"] is None
+
+
+def test_service_repository_link_validates_the_format(client, owner):
+    bad = client.post(
+        owner.url("/services"),
+        headers=owner.headers,
+        json={"name": "bad-repo-api", "repository_full_name": "not a repository"},
+    )
+    assert bad.status_code == 422, bad.text
+
+    service = _create_service(client, owner, "validated-api")
+    for value in ["acme", "acme/payments/extra", " acme payments "]:
+        response = client.patch(
+            owner.url(f"/services/{service['id']}"),
+            headers=owner.headers,
+            json={"repository_full_name": value},
+        )
+        assert response.status_code == 422, (value, response.text)
+
+
+def test_deployment_events_filter_by_service_id(client, owner, session_factory):
+    payments = _create_service(client, owner, "payments-api", "acme/payments")
+    _create_service(client, owner, "search-api", "acme/search")
+    linked = _seed_events(
+        session_factory,
+        owner.workspace_id,
+        [("svc-0", "acme/payments", "push"), ("svc-1", "acme/search", "push")],
+    )
+
+    response = client.get(
+        owner.url("/deployment-events"),
+        headers=owner.headers,
+        params={"service_id": payments["id"]},
+    )
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["items"]] == [linked[0]]
+
+    context = client.get(
+        owner.url("/deployments"),
+        headers=owner.headers,
+        params={"service_id": payments["id"]},
+    )
+    assert context.status_code == 200, context.text
+    assert [event["id"] for event in context.json()["events"]] == [linked[0]]
+
+
+def test_service_without_repository_matches_no_deployments(client, owner, session_factory):
+    unlinked = _create_service(client, owner, "unlinked-api")
+    _seed_events(session_factory, owner.workspace_id, [("unlinked-0", "acme/payments", "push")])
+
+    events = client.get(
+        owner.url("/deployment-events"),
+        headers=owner.headers,
+        params={"service_id": unlinked["id"]},
+    )
+    assert events.status_code == 200, events.text
+    assert events.json()["items"] == []
+    assert events.json()["has_more"] is False
+
+    context = client.get(
+        owner.url("/deployments"),
+        headers=owner.headers,
+        params={"service_id": unlinked["id"]},
+    )
+    assert context.status_code == 200, context.text
+    assert context.json()["events"] == []
