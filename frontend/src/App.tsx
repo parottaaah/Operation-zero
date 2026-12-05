@@ -4,8 +4,10 @@ import { useAuth } from "./auth/AuthContext";
 import Layout from "./components/Layout";
 import { EmptyState, LoadingBlock } from "./components/ui";
 import AlertsPage from "./pages/AlertsPage";
+import DeploymentsPage from "./pages/DeploymentsPage";
 import IncidentDetailPage from "./pages/IncidentDetailPage";
 import IncidentsPage from "./pages/IncidentsPage";
+import IntegrationsPage from "./pages/IntegrationsPage";
 import LoginPage from "./pages/LoginPage";
 import LogsPage from "./pages/LogsPage";
 import OverviewPage from "./pages/OverviewPage";
@@ -83,9 +85,9 @@ export default function App() {
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="incidents" element={<IncidentsPage />} />
           <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
-          <Route path="deployments" element={<PlannedPage screen="deployments" />} />
+          <Route path="deployments" element={<DeploymentsPage />} />
           <Route path="security" element={<PlannedPage screen="security" />} />
-          <Route path="integrations" element={<PlannedPage screen="integrations" />} />
+          <Route path="integrations" element={<IntegrationsPage />} />
           <Route path="reports" element={<PlannedPage screen="reports" />} />
           <Route path="settings" element={<PlannedPage screen="settings" />} />
         </Route>

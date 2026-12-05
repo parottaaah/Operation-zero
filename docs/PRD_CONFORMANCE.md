@@ -5,15 +5,15 @@
 - **PRD:** `operation_zero_product_requirements_document.md` (repo root)
 - **Scope:** the 10 MVP acceptance criteria, the 16 core entities and the core API surface in PRD §6 and §9, checked against the backend, tests, frontend routes and CI.
 - **This document is read-only evidence.** It does not change application code.
-- **Last verified:** 2026-12-05 at `ea78796` (service detail and health history). Frontend, measured
-  on this commit: `cd frontend && npm test` → **6 files, 60 tests passed**; `npm run build` passes
-  (bundle 360.50 kB raw / 107.08 kB gzip); `npm audit --omit=dev` → 0 vulnerabilities. Routes:
-  5 of the 10 navigation views are real screens (Overview, Services, Logs, Alerts, Incidents), and
-  they now include the **service detail** route and the incident detail route, plus the two auth
-  screens; **5 routes still render `PlannedPage`** (Deployments, Security, Integrations, Reports,
-  Settings). The notification centre is still absent. The backend suite was not re-run for this
-  change: no backend file is touched by it (last recorded run: **111 passed, 1 skipped** at
-  `eb83aa3`).
+- **Last verified:** 2026-12-05 at `302bb8b` (integrations and deployments screens). Frontend,
+  measured on this commit: `cd frontend && npm test` → **8 files, 83 tests passed**;
+  `npm run build` passes (bundle 372.32 kB raw / 109.32 kB gzip, up from 360.50 kB / 107.08 kB at
+  `e3c9492`); `npm audit --omit=dev` → 0 vulnerabilities. Routes: 7 of the 10 navigation views are
+  real screens (Overview, Services, Logs, Alerts, Incidents, Integrations, Deployments), plus the
+  service-detail and incident-detail routes and the two auth screens; **3 routes still render
+  `PlannedPage`** (Security, Reports, Settings). The notification centre is still absent. The
+  backend suite was not re-run for this change: no backend file is touched by it (last recorded
+  run: **111 passed, 1 skipped** at `eb83aa3`).
 - **Single source of truth:** this document owns the current test count and screen status.
   `README.md` links here instead of repeating a number.
 
@@ -35,15 +35,16 @@ A PASS is never based on a README claim or a planned screen. Where a frontend sc
 | 10 MVP acceptance criteria | 9 | 1 | 0 | 0 |
 | 16 core entities | 16 | 0 | 0 | 0 |
 | 18 core API endpoints | 18 | 0 | 0 | 0 |
-| Frontend views | 8 | 0 | 5 | 1 |
+| Frontend views | 10 | 0 | 3 | 1 |
 | Gap register | 5 | 5 | 5 | 1 open decision |
 
 **Overall:** the backend MVP is implemented and tested, and the control room now covers every
-operational workflow except five views. Sign-in, register, overview, services, service detail with
-health history, logs, alerts, the incident queue and the incident room are real screens. **Five
-routes still render `PlannedPage`** (deployments, security, integrations, reports, settings); the
-notification centre is also missing. The full suite runs on SQLite and PostgreSQL in CI. Remaining
-gaps are those screens, reproducibility, container smoke and the follow-ups below.
+operational workflow except three views. Sign-in, register, overview, services, service detail with
+health history, logs, alerts, the incident queue, the incident room, integrations and the
+deployment-context table are real screens. **Three routes still render `PlannedPage`** (security,
+reports, settings); the notification centre is also missing. The full suite runs on SQLite and
+PostgreSQL in CI. Remaining gaps are those screens, the workspace-level-only deployment context,
+reproducibility, container smoke and the follow-ups below.
 
 ---
 
@@ -59,7 +60,7 @@ Source: PRD §6 “Definition of done”. Each criterion below is the exact word
 | 4 | Alert rule firing on threshold breach | **PASS** | `backend/app/api/v1/alerts.py:105`; `backend/app/services/alerts.py:60,134` | `backend/tests/test_alerts.py:82,99,109,199,260` | Alerts UI is missing; tracked as G4. |
 | 5 | Alert-to-incident conversion with ownership and status updates | **PASS** | `backend/app/api/v1/alerts.py:335`; `backend/app/services/incidents.py:63,127,193` | `backend/tests/test_alerts.py:171`; `backend/tests/test_incidents.py:31,80` | Incident UI is missing; tracked as G1. |
 | 6 | Full incident timeline & linked evidence | **PASS** | `backend/app/services/incidents.py:36,258`; `backend/app/api/v1/incidents.py:310,330` | `backend/tests/test_incidents.py:19,31,93,107,145` | Backend timeline/evidence is complete and tested; the incident room UI (timeline, evidence, AI panel) shipped in #38. **G1.** |
-| 7 | Verified GitHub webhooks visible as context | **PARTIAL** | `backend/app/services/github.py:234,263,306`; `backend/app/api/v1/webhooks.py:32`; `backend/app/api/v1/integrations.py:171` | `backend/tests/test_integrations.py:125,152,186,261,318` | Signature, workspace-scoped delivery/body dedupe, fan-out to every connected workspace and storage are tested. “Visible as context” requires the deployments/integrations UI, which is absent. **G2.** |
+| 7 | Verified GitHub webhooks visible as context | **PASS** | `backend/app/services/github.py:234,263,306`; `backend/app/api/v1/webhooks.py:32`; `backend/app/api/v1/integrations.py:171`; `frontend/src/pages/IntegrationsPage.tsx`, `frontend/src/pages/DeploymentsPage.tsx` | `backend/tests/test_integrations.py:125,152,186,261,318`; `frontend/src/pages/IntegrationsPage.test.tsx`, `frontend/src/pages/DeploymentsPage.test.tsx` | Signature, workspace-scoped delivery/body dedupe, fan-out and storage are tested, and the context is now visible: integrations (scopes, status, test, revoke) and the deployment-event table with repository/event-type filters. Deployment context is workspace-level only — no service or incident link exists — and that is stated on the screen. **G2 closed.** |
 | 8 | Evidence-cited AI summary clearly separating hypotheses | **PASS** | `backend/app/services/ai/orchestrator.py:43,50,112`; `backend/app/services/ai/evidence.py:34`; `backend/app/services/ai/prompts.py:93` | `backend/tests/test_ai.py:36,71,103,130,152,179,197,211` | 4-part output, citation dropping and injection handling are tested; the incident AI panel with accepted/edited/rejected feedback shipped in #38. **G1.** |
 | 9 | Strict cross-workspace isolation | **PASS** | Tenant filters in `backend/app/api/deps.py` and the query layer; `backend/app/core/permissions.py` | `backend/tests/test_tenancy_rbac.py:8,29,72`; `backend/tests/test_incidents.py:241`; `backend/tests/test_ai.py:211` | Server-side 404 isolation and RBAC are tested. No cross-tenant UI path exists. |
 | 10 | Audit logging of sensitive actions | **PASS** | `backend/app/services/audit.py:15`; calls from incident, integration, AI and workspace services | `backend/tests/test_incidents.py:26,198`; `backend/tests/test_integrations.py:103`; `backend/tests/test_tenancy_rbac.py:72`; `backend/tests/test_ai.py:67` | Audit query UI is missing; tracked as G5. |
@@ -140,8 +141,8 @@ path in `App.tsx` is the authority where a line reference is stale.
 | Alerts | **PASS** | `frontend/src/pages/AlertsPage.tsx`; `frontend/src/App.tsx:81` | — |
 | Notification centre | **MISSING** | No route; endpoint `GET /api/v1/workspaces/{id}/notifications` exists | **G4** |
 | Incidents list / detail | **PASS** | `frontend/src/pages/IncidentsPage.tsx`, `frontend/src/pages/IncidentDetailPage.tsx`; `frontend/src/App.tsx:82-83` | — |
-| Deployments | **MISSING** | `frontend/src/App.tsx:84` renders `PlannedPage` | **G2** |
-| Integrations | **MISSING** | `frontend/src/App.tsx:86` renders `PlannedPage` | **G2** |
+| Deployments | **PASS** | `frontend/src/pages/DeploymentsPage.tsx`; route `deployments` in `frontend/src/App.tsx`; feeds on `GET /workspaces/{id}/deployments` | No service/incident link and no cursor on that endpoint (workspace-level newest-N window) |
+| Integrations | **PASS** | `frontend/src/pages/IntegrationsPage.tsx`; route `integrations` in `frontend/src/App.tsx`; uses `GET/POST/DELETE /workspaces/{id}/integrations…` and `GET …/github/webhook-config` | No `last_tested_at` or token-expiry field exists to show; connect cannot be completed without GitHub credentials on the deployment |
 | Reports | **MISSING** | `frontend/src/App.tsx:87` renders `PlannedPage` | **G5** |
 | Settings / Audit / members | **MISSING** | `frontend/src/App.tsx:88` renders `PlannedPage` | **G5** |
 | Security | **POST-MVP** | `frontend/src/App.tsx:85` renders `PlannedPage`; PRD §6 marks Security as post-MVP / limited pilot | Not counted as an MVP gap |
@@ -155,7 +156,7 @@ Each gap has a GitHub issue. The UI gaps are PARTIAL in the audit because the ba
 | Gap | Status | Description | Issue |
 | :---: | :---: | :--- | :--- |
 | **G1** | PASS | Incident queue/detail UI: timeline, evidence, 7 states, owner/status, AI panel and feedback. Shipped in #38; see §4. | [#11](https://github.com/parottaaah/Operation-zero/issues/11) |
-| **G2** | PARTIAL | Deployments/integrations UI: GitHub scopes, test, revoke, deployment context | [#12](https://github.com/parottaaah/Operation-zero/issues/12) |
+| **G2** | PASS | Deployments/integrations UI: granted scopes shown, connection test, revoke with an in-page confirm, and the deployment-event table with repository/event-type filters. Remaining limitations are the missing service/incident link and the missing cursor on the filtered endpoint, both stated on screen. | [#12](https://github.com/parottaaah/Operation-zero/issues/12) |
 | **G3** | PASS | Log explorer UI: filters, cursor pagination, event detail. Shipped in #35; see §4. | [#13](https://github.com/parottaaah/Operation-zero/issues/13) |
 | **G4** | PARTIAL | Alerts queue/rules and notification centre UI | [#14](https://github.com/parottaaah/Operation-zero/issues/14) |
 | **G5** | PARTIAL | Reports, audit search and settings/member-management UI | [#15](https://github.com/parottaaah/Operation-zero/issues/15) |
@@ -202,7 +203,8 @@ Additional follow-ups opened after this audit:
 
 ## 5b. UI completion update (post-#38)
 
-Verified 2026-12-05 at `ea78796` (service detail), on top of `eb83aa3` (incident room).
+Verified 2026-12-05 at `302bb8b` (integrations and deployments), on top of `ea78796` (service
+detail) and `eb83aa3` (incident room).
 
 | Area | Status | Evidence |
 | :--- | :---: | :--- |
@@ -211,15 +213,17 @@ Verified 2026-12-05 at `ea78796` (service detail), on top of `eb83aa3` (incident
 | Incident queue + incident room | **PASS** | `frontend/src/pages/IncidentsPage.tsx`, `frontend/src/pages/IncidentDetailPage.tsx`; shipped in #38 |
 | Notification centre | **MISSING** | Endpoint exists; no route or screen |
 | Service detail / health history | **PASS** | `frontend/src/pages/ServiceDetailPage.tsx`; route `services/:serviceId`; feeds on `GET /services/{id}/health`, `/alerts?service_id=`, `/incidents?service_id=` |
-| Deployments, Security, Integrations, Reports, Settings | **MISSING** | `frontend/src/App.tsx` renders `PlannedPage` |
+| Deployments | **PASS** | `frontend/src/pages/DeploymentsPage.tsx`; newest-50 window, repository + event-type filters in the URL |
+| Integrations | **PASS** | `frontend/src/pages/IntegrationsPage.tsx`; connect/test/revoke gated by `INTEGRATIONS_WRITE`, webhook contract card |
+| Security, Reports, Settings | **MISSING** | `frontend/src/App.tsx` renders `PlannedPage` |
 
-Frontend build at `ea78796`: `npm run build` passes with the stack in `frontend/package.json`
+Frontend build at `302bb8b`: `npm run build` passes with the stack in `frontend/package.json`
 (TypeScript 7.0, Vite 8.4, React 19.3, React Router 7.18). Frontend unit tests exist since #48:
-`npm test` runs Vitest + Testing Library over 6 files. CI is green on `main` for `CI` and
-`CodeQL` at `2ac4473`.
+`npm test` runs Vitest + Testing Library over **8 files / 83 tests**. CI was green on `main` for
+`CI` and `CodeQL` at `e3c9492` (the #50 squash); this branch's own run is reported on its PR.
 
-**Remaining screens:** 5 planned views (deployments, security, integrations, reports, settings),
-plus the notification centre.
+**Remaining screens:** 3 planned views (security, reports, settings), plus the notification
+centre.
 
 ---
 
