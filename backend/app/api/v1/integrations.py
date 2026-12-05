@@ -15,6 +15,7 @@ from app.core.db import get_db
 from app.core.errors import NotFound, ServiceUnavailable, ValidationFailed
 from app.core.permissions import Permission
 from app.core.security import decrypt_secret
+from app.models.base import utcnow
 from app.models.identity import User
 from app.models.integration import (
     Integration,
@@ -68,6 +69,7 @@ def _integration_out(integration: Integration) -> IntegrationOut:
         connected_at=integration.connected_at,
         revoked_at=integration.revoked_at,
         last_event_at=integration.last_event_at,
+        last_tested_at=integration.last_tested_at,
         last_error=integration.last_error,
         created_at=integration.created_at,
     )
@@ -175,6 +177,7 @@ async def test_integration(
         token = decrypt_secret(integration.secret_encrypted)
         account = await github.fetch_account(token)
         integration.last_error = ""
+        integration.last_tested_at = utcnow()
         db.commit()
         return {
             "ok": True,
@@ -185,6 +188,9 @@ async def test_integration(
     except Exception as exc:
         integration.last_error = type(exc).__name__
         integration.status = IntegrationStatus.ERROR
+        # A failed test is still a test: record when it happened so the UI can say
+        # "last tested 4m ago" instead of leaving the operator guessing.
+        integration.last_tested_at = utcnow()
         db.commit()
         return {"ok": False, "error": type(exc).__name__}
 

@@ -49,6 +49,7 @@ class IntegrationOut(APIModel):
     connected_at: UtcDateTime | None
     revoked_at: UtcDateTime | None
     last_event_at: UtcDateTime | None
+    last_tested_at: UtcDateTime | None = None
     last_error: str
     created_at: UtcDateTime
 

@@ -410,3 +410,46 @@ def test_integration_config_never_serialises_oauth_state(client, owner, fake_git
     assert "oauth_state" not in revoked_text
     assert state_value not in revoked_text
     assert set(json.loads(revoked_text)[0]["config"]) == CONFIG_ALLOWLIST
+
+
+def _integration_id(client, tenant) -> str:
+    return client.get(tenant.url("/integrations"), headers=tenant.headers).json()[0]["id"]
+
+
+def test_integration_test_records_last_tested_at_on_success(client, owner, fake_github):
+    body = connect(client, owner)
+    do_callback(client, body["authorize_url"])
+    integration_id = _integration_id(client, owner)
+
+    before = client.get(owner.url("/integrations"), headers=owner.headers).json()[0]
+    assert before["last_tested_at"] is None
+
+    result = client.post(f"{owner.url('/integrations')}/{integration_id}/test", headers=owner.headers)
+    assert result.status_code == 200
+    assert result.json()["ok"] is True
+
+    after = client.get(owner.url("/integrations"), headers=owner.headers).json()[0]
+    assert after["last_tested_at"] is not None
+    assert after["status"] == "connected"
+    assert after["last_error"] == ""
+
+
+def test_integration_test_records_last_tested_at_on_failure(client, owner, fake_github, monkeypatch):
+    body = connect(client, owner)
+    do_callback(client, body["authorize_url"])
+    integration_id = _integration_id(client, owner)
+
+    async def boom(token, **kwargs):
+        raise RuntimeError("upstream rejected the token")
+
+    monkeypatch.setattr("app.services.github.fetch_account", boom)
+
+    result = client.post(f"{owner.url('/integrations')}/{integration_id}/test", headers=owner.headers)
+    assert result.status_code == 200
+    assert result.json()["ok"] is False
+
+    after = client.get(owner.url("/integrations"), headers=owner.headers).json()[0]
+    # A failed test still stamps the time, and moves the connection to error.
+    assert after["last_tested_at"] is not None
+    assert after["status"] == "error"
+    assert after["last_error"] == "RuntimeError"
