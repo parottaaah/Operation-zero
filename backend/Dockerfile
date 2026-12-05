@@ -4,10 +4,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-# Debian security update for libzstd1 (CVE-2026-124851). Upgrade only the
-# affected package that is already in the base image; no new packages.
+# Debian security updates for packages already present in the base image; no
+# new packages are installed.
+#   libzstd1        CVE-2026-124851
+#   libssl3t64 /    CVE-2026-107494, CVE-2026-124709
+#   openssl         (3.5.9-1~deb13u1 -> 3.5.10-1~deb13u1, trixie-security)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libzstd1 libssl3t64 openssl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
