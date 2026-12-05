@@ -207,6 +207,35 @@ def disconnect_integration(
     return Message(message="integration revoked")
 
 
+def _deployment_event_filters(
+    workspace_id: uuid.UUID,
+    *,
+    repository: str | None,
+    event_type: str | None,
+) -> list:
+    """Workspace-scoped filters shared by both deployment reads."""
+    filters = [WebhookEvent.workspace_id == workspace_id]
+    if repository:
+        filters.append(WebhookEvent.repository_full_name == repository)
+    if event_type:
+        filters.append(WebhookEvent.event_type == event_type)
+    return filters
+
+
+def _deployment_cursor_scope(*, repository: str | None, event_type: str | None) -> str | None:
+    """Fingerprint of the active filters, embedded in the cursor.
+
+    A cursor minted for one filter set is rejected with another, so changing a filter
+    mid-listing can never skip or repeat rows.
+    """
+    parts = []
+    if repository:
+        parts.append(f"repository={repository}")
+    if event_type:
+        parts.append(f"event_type={event_type}")
+    return "&".join(parts) or None
+
+
 @router.get("/workspaces/{workspace_id}/deployments", response_model=DeploymentContextOut)
 def deployment_context(
     repository: str | None = Query(default=None, max_length=200),
@@ -216,13 +245,9 @@ def deployment_context(
     db: Session = Depends(get_db),
 ) -> DeploymentContextOut:
     query = db.query(WebhookEvent).filter(
-        WebhookEvent.workspace_id == context.workspace_id,
         WebhookEvent.signature_verified.is_(True),
+        *_deployment_event_filters(context.workspace_id, repository=repository, event_type=event_type),
     )
-    if repository:
-        query = query.filter(WebhookEvent.repository_full_name == repository)
-    if event_type:
-        query = query.filter(WebhookEvent.event_type == event_type)
     events = query.order_by(WebhookEvent.occurred_at.desc()).limit(limit).all()
     integrations = (
         db.query(Integration)
@@ -241,6 +266,8 @@ def deployment_context(
 
 @router.get("/workspaces/{workspace_id}/deployment-events", response_model=CursorPage[WebhookEventOut])
 def list_deployment_events(
+    repository: str | None = Query(default=None, max_length=200),
+    event_type: str | None = Query(default=None, max_length=80),
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = None,
     context: WorkspaceContext = Depends(require(Permission.SERVICES_READ)),
@@ -248,13 +275,15 @@ def list_deployment_events(
 ) -> CursorPage[WebhookEventOut]:
     from app.core.pagination import paginate
 
+    # Additive: no filters sends exactly the query this endpoint always sent.
     rows, next_cursor = paginate(
         db,
         WebhookEvent,
-        filters=[WebhookEvent.workspace_id == context.workspace_id],
+        filters=_deployment_event_filters(context.workspace_id, repository=repository, event_type=event_type),
         order_column=WebhookEvent.received_at,
         limit=limit,
         cursor=cursor,
+        cursor_scope=_deployment_cursor_scope(repository=repository, event_type=event_type),
     )
     return CursorPage(
         items=[WebhookEventOut.model_validate(row) for row in rows],

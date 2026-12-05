@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import uuid
 
 import pytest
 
 from app.core.config import Settings, settings
 from app.core.security import decrypt_secret
-from app.models.integration import Integration
+from app.models.integration import Integration, WebhookEvent, WebhookStatus
 
 WEBHOOK_SECRET = "test-webhook-secret"
 
@@ -453,3 +454,162 @@ def test_integration_test_records_last_tested_at_on_failure(client, owner, fake_
     assert after["last_tested_at"] is not None
     assert after["status"] == "error"
     assert after["last_error"] == "RuntimeError"
+
+
+def _seed_events(session_factory, workspace_id: str, specs: list[tuple[str, str, str]]) -> list[str]:
+    """Insert webhook events directly: (delivery_id, repository, event_type)."""
+    from datetime import timedelta
+
+    from app.models.base import utcnow
+
+    base = utcnow()
+    ids: list[str] = []
+    with session_factory() as session:
+        for index, (delivery, repository, event_type) in enumerate(specs):
+            event = WebhookEvent(
+                workspace_id=uuid.UUID(workspace_id),
+                provider="github",
+                delivery_id=delivery,
+                body_sha256=None,
+                event_type=event_type,
+                action="",
+                status=WebhookStatus.VERIFIED,
+                signature_verified=True,
+                reject_reason="",
+                repository_full_name=repository,
+                commit_shas=[],
+                pr_number=None,
+                deployment_ref="",
+                actor_login="",
+                occurred_at=base - timedelta(minutes=index),
+                received_at=base - timedelta(minutes=index),
+                payload={},
+            )
+            session.add(event)
+            session.flush()
+            ids.append(str(event.id))
+        session.commit()
+    return ids
+
+
+def _walk_pages(client, url: str, headers: dict, params: dict, limit: int):
+    """Collect every id across pages, returning (ids, pages)."""
+    ids: list[str] = []
+    cursor = None
+    pages = 0
+    while True:
+        query = {**params, "limit": limit}
+        if cursor is not None:
+            query["cursor"] = cursor
+        response = client.get(url, headers=headers, params=query)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        ids.extend(item["id"] for item in body["items"])
+        pages += 1
+        assert pages < 20, "pagination did not terminate"
+        cursor = body["next_cursor"]
+        if cursor is None:
+            return ids, pages
+
+
+def test_deployment_events_filters_and_pagination_stay_consistent(client, owner, session_factory):
+    """A filtered listing paginates without repeating a row or leaking another filter."""
+    payments = _seed_events(
+        session_factory,
+        owner.workspace_id,
+        [(f"pay-push-{n}", "acme/payments", "push") for n in range(3)],
+    )
+    other = _seed_events(
+        session_factory,
+        owner.workspace_id,
+        [
+            ("pay-deploy-0", "acme/payments", "deployment_status"),
+            ("search-push-0", "acme/search", "push"),
+        ],
+    )
+
+    ids, pages = _walk_pages(
+        client,
+        owner.url("/deployment-events"),
+        owner.headers,
+        {"repository": "acme/payments", "event_type": "push"},
+        limit=2,
+    )
+
+    assert pages > 1, "the fixture must span more than one page"
+    assert len(ids) == len(set(ids)), "a row was returned twice"
+    assert set(ids) == set(payments)
+    assert set(ids).isdisjoint(other)
+
+
+def test_deployment_events_without_filters_is_unchanged(client, owner, session_factory):
+    """Additive: the unfiltered call still returns every workspace event."""
+    every = _seed_events(
+        session_factory,
+        owner.workspace_id,
+        [
+            ("d-0", "acme/payments", "push"),
+            ("d-1", "acme/search", "pull_request"),
+            ("d-2", "acme/search", "push"),
+        ],
+    )
+
+    ids, _ = _walk_pages(client, owner.url("/deployment-events"), owner.headers, {}, limit=2)
+    assert set(ids) == set(every)
+
+
+def test_deployment_events_rejects_a_cursor_from_another_filter(client, owner, session_factory):
+    """A cursor is only valid for the filter set that minted it."""
+    _seed_events(
+        session_factory,
+        owner.workspace_id,
+        [(f"p-{n}", "acme/payments", "push") for n in range(3)],
+    )
+
+    first = client.get(
+        owner.url("/deployment-events"),
+        headers=owner.headers,
+        params={"repository": "acme/payments", "limit": 2},
+    )
+    assert first.status_code == 200, first.text
+    cursor = first.json()["next_cursor"]
+    assert cursor
+
+    same_filter = client.get(
+        owner.url("/deployment-events"),
+        headers=owner.headers,
+        params={"repository": "acme/payments", "limit": 2, "cursor": cursor},
+    )
+    assert same_filter.status_code == 200, same_filter.text
+
+    other_filter = client.get(
+        owner.url("/deployment-events"),
+        headers=owner.headers,
+        params={"repository": "acme/search", "limit": 2, "cursor": cursor},
+    )
+    assert other_filter.status_code == 422, other_filter.text
+    assert other_filter.json()["error"]["code"] == "validation_failed"
+
+    unfiltered = client.get(
+        owner.url("/deployment-events"),
+        headers=owner.headers,
+        params={"limit": 2, "cursor": cursor},
+    )
+    assert unfiltered.status_code == 422, unfiltered.text
+
+
+def test_deployment_context_accepts_the_same_filters(client, owner, session_factory):
+    payments = _seed_events(
+        session_factory,
+        owner.workspace_id,
+        [("ctx-0", "acme/payments", "push"), ("ctx-1", "acme/search", "push")],
+    )
+
+    response = client.get(
+        owner.url("/deployments"),
+        headers=owner.headers,
+        params={"repository": "acme/payments"},
+    )
+    assert response.status_code == 200, response.text
+    returned = [event["id"] for event in response.json()["events"]]
+    assert returned == [payments[0]]
