@@ -370,3 +370,43 @@ def test_webhook_replay_fingerprints_signed_body(client, owner, fake_github):
 
     events = client.get(owner.url("/deployments"), headers=owner.headers).json()["events"]
     assert len(events) == 2
+
+
+CONFIG_ALLOWLIST = {"requested_repository", "default_branch", "private", "webhook_url"}
+
+
+def test_integration_config_never_serialises_oauth_state(client, owner, fake_github, db):
+    """The untyped config column must never reach a response, in any state.
+
+    The whole serialised JSON is checked rather than one field, and the fixture first
+    proves the column really does hold a live OAuth state — otherwise this test would
+    pass for the wrong reason.
+    """
+    body = connect(client, owner)
+
+    db.expire_all()
+    stored = db.query(Integration).one()
+    state_value = (stored.config or {}).get("oauth_state")
+    assert state_value, "expected a live oauth_state in the config column while pending"
+
+    pending_text = client.get(owner.url("/integrations"), headers=owner.headers).text
+    assert "oauth_state" not in pending_text
+    assert state_value not in pending_text
+    pending = json.loads(pending_text)
+    assert set(pending[0]["config"]) == CONFIG_ALLOWLIST
+
+    do_callback(client, body["authorize_url"])
+    connected_text = client.get(owner.url("/integrations"), headers=owner.headers).text
+    assert "oauth_state" not in connected_text
+    assert state_value not in connected_text
+    connected = json.loads(connected_text)
+    assert set(connected[0]["config"]) == CONFIG_ALLOWLIST
+    assert connected[0]["config"]["webhook_url"].endswith("/api/v1/webhooks/github")
+    assert connected[0]["config"]["default_branch"] == "main"
+
+    revoke = client.delete(f"{owner.url('/integrations')}/{connected[0]['id']}", headers=owner.headers)
+    assert revoke.status_code == 200, revoke.text
+    revoked_text = client.get(owner.url("/integrations"), headers=owner.headers).text
+    assert "oauth_state" not in revoked_text
+    assert state_value not in revoked_text
+    assert set(json.loads(revoked_text)[0]["config"]) == CONFIG_ALLOWLIST

@@ -27,6 +27,7 @@ from app.schemas.integrations import (
     DeploymentContextOut,
     GitHubConnectOut,
     GitHubConnectRequest,
+    IntegrationConfigOut,
     IntegrationOut,
     WebhookEventOut,
 )
@@ -36,8 +37,40 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["integrations"])
 
 
+def _integration_config(integration: Integration) -> IntegrationConfigOut:
+    """Copy only the allowlisted keys out of the untyped config column.
+
+    The column can hold ``oauth_state`` while a connection is pending; anything not
+    named here is dropped, so a new key added to the column can never leak silently.
+    """
+    config = integration.config or {}
+    return IntegrationConfigOut(
+        requested_repository=str(config.get("requested_repository") or ""),
+        default_branch=str(config.get("default_branch") or ""),
+        private=bool(config.get("private") or False),
+        webhook_url=str(config.get("webhook_url") or ""),
+    )
+
+
 def _integration_out(integration: Integration) -> IntegrationOut:
-    return IntegrationOut.model_validate(integration)
+    # Built field by field rather than with ``model_validate``: the encrypted token
+    # column must never be read, and a new column must never be serialised by default.
+    return IntegrationOut(
+        id=integration.id,
+        provider=integration.provider,
+        status=integration.status,
+        external_account=integration.external_account,
+        external_account_id=integration.external_account_id,
+        repository_full_name=integration.repository_full_name,
+        repository_id=integration.repository_id,
+        scopes=integration.scopes,
+        config=_integration_config(integration),
+        connected_at=integration.connected_at,
+        revoked_at=integration.revoked_at,
+        last_event_at=integration.last_event_at,
+        last_error=integration.last_error,
+        created_at=integration.created_at,
+    )
 
 
 @router.get("/workspaces/{workspace_id}/integrations", response_model=list[IntegrationOut])
