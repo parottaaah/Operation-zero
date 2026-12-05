@@ -5,11 +5,15 @@
 - **PRD:** `operation_zero_product_requirements_document.md` (repo root)
 - **Scope:** the 10 MVP acceptance criteria, the 16 core entities and the core API surface in PRD §6 and §9, checked against the backend, tests, frontend routes and CI.
 - **This document is read-only evidence.** It does not change application code.
-- **Last verified:** 2026-12-05 at `eb83aa3` (post-#38). `python -m pytest` on Python 3.12:
-  **111 passed, 1 skipped**. Frontend routes: 5 of the 10 navigation views are real screens
-  (Overview, Services, Logs, Alerts, Incidents) plus the incident detail route and the two auth
+- **Last verified:** 2026-12-05 at `ea78796` (service detail and health history). Frontend, measured
+  on this commit: `cd frontend && npm test` → **6 files, 60 tests passed**; `npm run build` passes
+  (bundle 360.50 kB raw / 107.08 kB gzip); `npm audit --omit=dev` → 0 vulnerabilities. Routes:
+  5 of the 10 navigation views are real screens (Overview, Services, Logs, Alerts, Incidents), and
+  they now include the **service detail** route and the incident detail route, plus the two auth
   screens; **5 routes still render `PlannedPage`** (Deployments, Security, Integrations, Reports,
-  Settings). The notification centre and service detail are also absent.
+  Settings). The notification centre is still absent. The backend suite was not re-run for this
+  change: no backend file is touched by it (last recorded run: **111 passed, 1 skipped** at
+  `eb83aa3`).
 - **Single source of truth:** this document owns the current test count and screen status.
   `README.md` links here instead of repeating a number.
 
@@ -31,14 +35,14 @@ A PASS is never based on a README claim or a planned screen. Where a frontend sc
 | 10 MVP acceptance criteria | 9 | 1 | 0 | 0 |
 | 16 core entities | 16 | 0 | 0 | 0 |
 | 18 core API endpoints | 18 | 0 | 0 | 0 |
-| Frontend views | 7 | 0 | 6 | 1 |
+| Frontend views | 8 | 0 | 5 | 1 |
 | Gap register | 5 | 5 | 5 | 1 open decision |
 
 **Overall:** the backend MVP is implemented and tested, and the control room now covers every
-operational workflow except five views. Sign-in, register, overview, services, logs, alerts, the
-incident queue and the incident room are real screens. **Five routes still render `PlannedPage`**
-(deployments, security, integrations, reports, settings); the notification centre and service
-detail history are also missing. The full suite runs on SQLite and PostgreSQL in CI. Remaining
+operational workflow except five views. Sign-in, register, overview, services, service detail with
+health history, logs, alerts, the incident queue and the incident room are real screens. **Five
+routes still render `PlannedPage`** (deployments, security, integrations, reports, settings); the
+notification centre is also missing. The full suite runs on SQLite and PostgreSQL in CI. Remaining
 gaps are those screens, reproducibility, container smoke and the follow-ups below.
 
 ---
@@ -50,7 +54,7 @@ Source: PRD §6 “Definition of done”. Each criterion below is the exact word
 | # | Criterion | Status | Code evidence | Test evidence | Gap / notes |
 | :---: | :--- | :---: | :--- | :--- | :--- |
 | 1 | Workspace/RBAC creation | **PASS** | `backend/app/api/v1/auth.py:61`; `backend/app/api/v1/workspaces.py:70,217,275`; `backend/app/core/permissions.py:15,46` | `backend/tests/test_auth.py:8`; `backend/tests/test_tenancy_rbac.py:49,61,72,88,139` | Member-management UI is missing; tracked as G5. |
-| 2 | Service registration & pass/fail health checks | **PASS** | `backend/app/api/v1/services.py:72`; `backend/app/services/healthcheck.py:23,40` | `backend/tests/test_services.py:23,99,143` | Service detail/history UI is missing; tracked as G6. |
+| 2 | Service registration & pass/fail health checks | **PASS** | `backend/app/api/v1/services.py:72`; `backend/app/services/healthcheck.py:23,40`; `frontend/src/pages/ServiceDetailPage.tsx` | `backend/tests/test_services.py:23,99,143`; `frontend/src/pages/ServiceDetailPage.test.tsx` | Service detail and health history shipped; G6 closed. |
 | 3 | Authenticated structured log ingestion rejecting invalid/unauthorized payloads | **PASS** | `backend/app/api/v1/logs.py:46`; `backend/app/services/redaction.py:134` | `backend/tests/test_logs.py:18,51,62,103,124,142` | Log explorer UI is missing; tracked as G3. |
 | 4 | Alert rule firing on threshold breach | **PASS** | `backend/app/api/v1/alerts.py:105`; `backend/app/services/alerts.py:60,134` | `backend/tests/test_alerts.py:82,99,109,199,260` | Alerts UI is missing; tracked as G4. |
 | 5 | Alert-to-incident conversion with ownership and status updates | **PASS** | `backend/app/api/v1/alerts.py:335`; `backend/app/services/incidents.py:63,127,193` | `backend/tests/test_alerts.py:171`; `backend/tests/test_incidents.py:31,80` | Incident UI is missing; tracked as G1. |
@@ -121,7 +125,9 @@ Additional platform endpoints: `GET /healthz`, `GET /readyz`, `GET /metrics`, `G
 ## 4. Frontend surface
 
 Source: PRD §6 UX key screens and the 10-view navigation. The frontend is React 19.3 +
-TypeScript 7.0 (strict) + Vite 8.4 with hand-written CSS. Line numbers are from `eb83aa3`.
+TypeScript 7.0 (strict) + Vite 8.4 with hand-written CSS. Line numbers are from `eb83aa3`; the
+service detail row was added at `ea78796`, where the route lines below shifted by one. The route
+path in `App.tsx` is the authority where a line reference is stale.
 
 | View | Status | Evidence | Gap |
 | :--- | :---: | :--- | :--- |
@@ -129,7 +135,7 @@ TypeScript 7.0 (strict) + Vite 8.4 with hand-written CSS. Line numbers are from 
 | Register | **PASS** | `frontend/src/pages/RegisterPage.tsx`; `frontend/src/App.tsx:67` | — |
 | Overview | **PASS** | `frontend/src/pages/OverviewPage.tsx`; `frontend/src/App.tsx:78` | — |
 | Services list/create | **PASS** | `frontend/src/pages/ServicesPage.tsx`; `frontend/src/App.tsx:79` | — |
-| Service detail / health history | **MISSING** | No `/services/:serviceId` route; `ServicesPage.tsx:136` still navigates to `/services/${row.id}`, which the catch-all redirects to `/` | **G6** |
+| Service detail / health history | **PASS** | `frontend/src/pages/ServiceDetailPage.tsx`; route `services/:serviceId` in `frontend/src/App.tsx`; row link in `frontend/src/pages/ServicesPage.tsx` | — |
 | Logs | **PASS** | `frontend/src/pages/LogsPage.tsx`, `frontend/src/hooks/useCursorPage.ts`; `frontend/src/App.tsx:80` | — |
 | Alerts | **PASS** | `frontend/src/pages/AlertsPage.tsx`; `frontend/src/App.tsx:81` | — |
 | Notification centre | **MISSING** | No route; endpoint `GET /api/v1/workspaces/{id}/notifications` exists | **G4** |
@@ -153,7 +159,7 @@ Each gap has a GitHub issue. The UI gaps are PARTIAL in the audit because the ba
 | **G3** | PASS | Log explorer UI: filters, cursor pagination, event detail. Shipped in #35; see §4. | [#13](https://github.com/parottaaah/Operation-zero/issues/13) |
 | **G4** | PARTIAL | Alerts queue/rules and notification centre UI | [#14](https://github.com/parottaaah/Operation-zero/issues/14) |
 | **G5** | PARTIAL | Reports, audit search and settings/member-management UI | [#15](https://github.com/parottaaah/Operation-zero/issues/15) |
-| **G6** | PARTIAL | Service detail and health-history UI (route missing entirely) | [#16](https://github.com/parottaaah/Operation-zero/issues/16) |
+| **G6** | PASS | Service detail and health-history UI: header, availability/p95 window, health-result table, service-filtered alerts and incidents, RBAC-gated run/enable actions. Shipped; see §4. | [#16](https://github.com/parottaaah/Operation-zero/issues/16) |
 | **G7** | PASS | Full suite runs on PostgreSQL in CI via `OZ_TEST_DATABASE_URL`; SQLite remains the fast default. Resolved in M1-2. | [#17](https://github.com/parottaaah/Operation-zero/issues/17) |
 | **G8** | PASS | Real Redis login rate-limit integration test; PDF generation was already covered by `backend/tests/test_incidents.py:161`. Resolved in M1-2. | [#18](https://github.com/parottaaah/Operation-zero/issues/18) |
 | **G9** | MISSING | Pin or lock backend Python dependencies for reproducible builds | [#19](https://github.com/parottaaah/Operation-zero/issues/19) |
@@ -196,7 +202,7 @@ Additional follow-ups opened after this audit:
 
 ## 5b. UI completion update (post-#38)
 
-Verified 2026-12-05 at `eb83aa3`.
+Verified 2026-12-05 at `ea78796` (service detail), on top of `eb83aa3` (incident room).
 
 | Area | Status | Evidence |
 | :--- | :---: | :--- |
@@ -204,13 +210,16 @@ Verified 2026-12-05 at `eb83aa3`.
 | Alert queue + rule editor | **PASS** | `frontend/src/pages/AlertsPage.tsx`; shipped in #36 |
 | Incident queue + incident room | **PASS** | `frontend/src/pages/IncidentsPage.tsx`, `frontend/src/pages/IncidentDetailPage.tsx`; shipped in #38 |
 | Notification centre | **MISSING** | Endpoint exists; no route or screen |
-| Service detail / health history | **MISSING** | No `/services/:serviceId` route |
+| Service detail / health history | **PASS** | `frontend/src/pages/ServiceDetailPage.tsx`; route `services/:serviceId`; feeds on `GET /services/{id}/health`, `/alerts?service_id=`, `/incidents?service_id=` |
 | Deployments, Security, Integrations, Reports, Settings | **MISSING** | `frontend/src/App.tsx` renders `PlannedPage` |
 
-Frontend build at this commit: `npm ci && npm run build` passes (TypeScript 5.9, Vite 8.4,
-React 18.3, React Router 7.18). CI is green on `main` for `CI` and `CodeQL` at `eb83aa3`.
+Frontend build at `ea78796`: `npm run build` passes with the stack in `frontend/package.json`
+(TypeScript 7.0, Vite 8.4, React 19.3, React Router 7.18). Frontend unit tests exist since #48:
+`npm test` runs Vitest + Testing Library over 6 files. CI is green on `main` for `CI` and
+`CodeQL` at `2ac4473`.
 
-**Remaining screens:** 5 planned views, plus the notification centre and service detail.
+**Remaining screens:** 5 planned views (deployments, security, integrations, reports, settings),
+plus the notification centre.
 
 ---
 

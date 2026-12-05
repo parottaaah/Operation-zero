@@ -11,6 +11,7 @@ import LogsPage from "./pages/LogsPage";
 import OverviewPage from "./pages/OverviewPage";
 import PlannedPage from "./pages/PlannedPage";
 import RegisterPage from "./pages/RegisterPage";
+import ServiceDetailPage from "./pages/ServiceDetailPage";
 import ServicesPage from "./pages/ServicesPage";
 
 function BootScreen() {
@@ -77,6 +78,7 @@ export default function App() {
         <Route element={<RequireWorkspace />}>
           <Route index element={<OverviewPage />} />
           <Route path="services" element={<ServicesPage />} />
+          <Route path="services/:serviceId" element={<ServiceDetailPage />} />
           <Route path="logs" element={<LogsPage />} />
           <Route path="alerts" element={<AlertsPage />} />
           <Route path="incidents" element={<IncidentsPage />} />

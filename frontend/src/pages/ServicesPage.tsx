@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { canWrite, useAuth } from "../auth/AuthContext";
 import { useAsync } from "../hooks/useAsync";
 import { api, describeError } from "../lib/api";
@@ -95,7 +95,12 @@ export default function ServicesPage() {
               header: "Service",
               render: (row) => (
                 <div>
-                  <strong>{row.name}</strong>
+                  {/* A real link, so the row is reachable by keyboard, opens in a new
+                      tab and is announced as a destination. The row also stays
+                      clickable for the whole-row affordance. */}
+                  <Link to={`/services/${row.id}`}>
+                    <strong>{row.name}</strong>
+                  </Link>
                   <div className="stat-hint">
                     {row.owner_team || "no owner team"} · key …{row.ingestion_key_last4}
                   </div>
