@@ -3,8 +3,9 @@ name: CI
 "on":
   push:
     branches: [main]
+  # No base-branch filter: stacked PRs (a feature branch targeting another
+  # feature branch) must run the same gates as PRs targeting main.
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
