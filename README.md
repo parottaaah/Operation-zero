@@ -11,7 +11,7 @@ This README covers only how to run and verify what is in the repository today.
 
 | Area | State |
 | :--- | :--- |
-| Backend API (FastAPI + SQLAlchemy 2, Alembic) | Implemented, 97 tests passing |
+| Backend API (FastAPI + SQLAlchemy 2, Alembic) | Implemented — test count and status live in [`docs/PRD_CONFORMANCE.md`](docs/PRD_CONFORMANCE.md) |
 | Auth, workspaces, RBAC, audit trail | Implemented |
 | Service registry, health checks, health history | Implemented |
 | Log ingestion + redaction + bounded search | Implemented |
@@ -28,10 +28,15 @@ numbers.
 
 ## Stack
 
-- **Backend** — Python 3.11+, FastAPI, SQLAlchemy 2, Alembic, Postgres (SQLite for local dev/tests),
-  Redis (optional in-process fallback), PyJWT, `hashlib.scrypt`, `cryptography.Fernet`, ReportLab.
-- **Frontend** — React 18, React Router 6, Vite 5, TypeScript (strict), hand-written CSS.
-- **Ops** — Docker Compose (Postgres, Redis, api, worker, nginx-served frontend), Makefile targets.
+- **Backend** — Python 3.12 in the image (`requires-python >=3.11`), FastAPI 0.165+, SQLAlchemy 2.1+,
+  Alembic, Postgres (SQLite for local dev/tests), Redis (optional in-process fallback), PyJWT,
+  `hashlib.scrypt`, `cryptography.Fernet`, ReportLab.
+- **Frontend** — React 18.3, React Router 7.18, Vite 8.4, TypeScript 5.9 (strict), hand-written CSS.
+- **Ops** — Docker Compose (Postgres, Redis, api, worker, nginx-served frontend) and Makefile targets.
+  Images: `python:3.12-slim-trixie` for the API/worker, `node:20-alpine` to build the frontend, served
+  by `nginx:1.31-alpine3.23`.
+- **API surface** — 51 OpenAPI paths / 65 operations. Health and metrics endpoints are top-level
+  (`/healthz`, `/readyz`, `/metrics`); everything else is under `/api/v1`.
 
 ## Quick start (Docker)
 
@@ -100,9 +105,9 @@ it points at a reachable endpoint.
 ## Verify
 
 ```bash
-cd backend && python -m pytest             # 109 tests; Redis test skips without OZ_REDIS_URL
+cd backend && python -m pytest             # Redis integration test skips without OZ_REDIS_URL
 cd backend && ruff check app tests && ruff format --check app tests
-cd frontend && npm run build               # tsc --noEmit + vite build
+cd frontend && npm ci && npm run build     # tsc --noEmit + vite build
 ```
 
 Run the suite against PostgreSQL (CI does this on every PR):
@@ -133,11 +138,11 @@ backend/
     scripts/      seed_demo
     workers/      background runner
   alembic/        migrations
-  tests/          API, tenancy/RBAC, worker, AI, seed tests
+  tests/          API, tenancy/RBAC, worker, AI, pagination, Redis integration, seed tests
 frontend/
   src/
     pages/        Login, Register, Overview, Services, Logs, Alerts, Incidents, IncidentDetail (+ Planned screen)
-    components/   Layout, UI primitives
+    components/   Layout, Toasts, UI primitives
     auth/         AuthContext (token + workspace selection)
     hooks/        useAsync, useCursorPage (keyset pagination), useToasts
     lib/          api client, types, formatters
@@ -155,8 +160,20 @@ frontend/
 - Integration secrets are encrypted at rest with a dedicated key; `.env` is gitignored and
   `.env.example` ships explicit `CHANGE_ME` guidance.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request (any base branch) and on pushes to `main`:
+
+- Backend (ruff + pytest, SQLite + PostgreSQL + Redis)
+- Frontend (tsc + build)
+- Security scans (gitleaks, pip-audit, npm audit)
+- Docker build + Trivy for both images
+
+`.github/workflows/codeql.yml` runs CodeQL on pushes to `main`, on pull requests whose base is
+`main`, and weekly.
+
 ## Known gaps
 
 1. The five screens listed as "not built" above.
 2. No notification centre UI (endpoint `GET /workspaces/{id}/notifications` exists).
-3. No CI pipeline in the repository yet — tests are run locally via `make test`.
+3. The `CI` workflow runs on every pull request, but CodeQL still filters pull requests to `main`.
