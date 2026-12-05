@@ -72,6 +72,8 @@ class Integration(UUIDMixin, TimestampMixin, Base):
     connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     last_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    #: Set by the connection-test endpoint on every outcome, success or failure.
+    last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     last_error: Mapped[str] = mapped_column(String(500), default="", nullable=False)
 
 

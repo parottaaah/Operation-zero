@@ -15,6 +15,7 @@ from app.core.db import get_db
 from app.core.errors import NotFound, ServiceUnavailable, ValidationFailed
 from app.core.permissions import Permission
 from app.core.security import decrypt_secret
+from app.models.base import utcnow
 from app.models.identity import User
 from app.models.integration import (
     Integration,
@@ -27,6 +28,7 @@ from app.schemas.integrations import (
     DeploymentContextOut,
     GitHubConnectOut,
     GitHubConnectRequest,
+    IntegrationConfigOut,
     IntegrationOut,
     WebhookEventOut,
 )
@@ -36,8 +38,41 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["integrations"])
 
 
+def _integration_config(integration: Integration) -> IntegrationConfigOut:
+    """Copy only the allowlisted keys out of the untyped config column.
+
+    The column can hold ``oauth_state`` while a connection is pending; anything not
+    named here is dropped, so a new key added to the column can never leak silently.
+    """
+    config = integration.config or {}
+    return IntegrationConfigOut(
+        requested_repository=str(config.get("requested_repository") or ""),
+        default_branch=str(config.get("default_branch") or ""),
+        private=bool(config.get("private") or False),
+        webhook_url=str(config.get("webhook_url") or ""),
+    )
+
+
 def _integration_out(integration: Integration) -> IntegrationOut:
-    return IntegrationOut.model_validate(integration)
+    # Built field by field rather than with ``model_validate``: the encrypted token
+    # column must never be read, and a new column must never be serialised by default.
+    return IntegrationOut(
+        id=integration.id,
+        provider=integration.provider,
+        status=integration.status,
+        external_account=integration.external_account,
+        external_account_id=integration.external_account_id,
+        repository_full_name=integration.repository_full_name,
+        repository_id=integration.repository_id,
+        scopes=integration.scopes,
+        config=_integration_config(integration),
+        connected_at=integration.connected_at,
+        revoked_at=integration.revoked_at,
+        last_event_at=integration.last_event_at,
+        last_tested_at=integration.last_tested_at,
+        last_error=integration.last_error,
+        created_at=integration.created_at,
+    )
 
 
 @router.get("/workspaces/{workspace_id}/integrations", response_model=list[IntegrationOut])
@@ -142,6 +177,7 @@ async def test_integration(
         token = decrypt_secret(integration.secret_encrypted)
         account = await github.fetch_account(token)
         integration.last_error = ""
+        integration.last_tested_at = utcnow()
         db.commit()
         return {
             "ok": True,
@@ -152,6 +188,9 @@ async def test_integration(
     except Exception as exc:
         integration.last_error = type(exc).__name__
         integration.status = IntegrationStatus.ERROR
+        # A failed test is still a test: record when it happened so the UI can say
+        # "last tested 4m ago" instead of leaving the operator guessing.
+        integration.last_tested_at = utcnow()
         db.commit()
         return {"ok": False, "error": type(exc).__name__}
 
@@ -168,23 +207,83 @@ def disconnect_integration(
     return Message(message="integration revoked")
 
 
+def _deployment_event_filters(
+    workspace_id: uuid.UUID,
+    *,
+    repository: str | None,
+    event_type: str | None,
+) -> list:
+    """Workspace-scoped filters shared by both deployment reads."""
+    filters = [WebhookEvent.workspace_id == workspace_id]
+    if repository:
+        filters.append(WebhookEvent.repository_full_name == repository)
+    if event_type:
+        filters.append(WebhookEvent.event_type == event_type)
+    return filters
+
+
+def _deployment_cursor_scope(
+    *, repository: str | None, event_type: str | None, service_repository: str | None = None
+) -> str | None:
+    """Fingerprint of the active filters, embedded in the cursor.
+
+    A cursor minted for one filter set is rejected with another, so changing a filter
+    mid-listing can never skip or repeat rows. A service filter contributes the
+    repository it resolved to, so the cursor also dies if that link changes.
+    """
+    parts = []
+    if repository:
+        parts.append(f"repository={repository}")
+    if event_type:
+        parts.append(f"event_type={event_type}")
+    if service_repository:
+        parts.append(f"service_repository={service_repository}")
+    return "&".join(parts) or None
+
+
+def _resolve_service_repository(db: Session, workspace_id: uuid.UUID, service_id: uuid.UUID) -> str | None:
+    """Return the service's linked repository, or 404 when it is not in this workspace.
+
+    404 (never 403) is the tenancy contract: a caller cannot distinguish an unknown id
+    from another tenant's id, and no data is returned either way.
+    """
+    from app.models.service import Service
+
+    service = db.get(Service, service_id)
+    if service is None or service.workspace_id != workspace_id:
+        raise NotFound("service not found")
+    return service.repository_full_name
+
+
 @router.get("/workspaces/{workspace_id}/deployments", response_model=DeploymentContextOut)
 def deployment_context(
     repository: str | None = Query(default=None, max_length=200),
     event_type: str | None = Query(default=None, max_length=80),
+    service_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     context: WorkspaceContext = Depends(require(Permission.SERVICES_READ)),
     db: Session = Depends(get_db),
 ) -> DeploymentContextOut:
-    query = db.query(WebhookEvent).filter(
-        WebhookEvent.workspace_id == context.workspace_id,
-        WebhookEvent.signature_verified.is_(True),
+    filters = _deployment_event_filters(context.workspace_id, repository=repository, event_type=event_type)
+    matches_nothing = False
+    if service_id is not None:
+        linked = _resolve_service_repository(db, context.workspace_id, service_id)
+        if linked:
+            filters.append(WebhookEvent.repository_full_name == linked)
+        else:
+            # The service exists but has no repository linked: nothing can be attributed
+            # to it, and falling back to "all events" would be misleading.
+            matches_nothing = True
+
+    events = (
+        []
+        if matches_nothing
+        else db.query(WebhookEvent)
+        .filter(WebhookEvent.signature_verified.is_(True), *filters)
+        .order_by(WebhookEvent.occurred_at.desc())
+        .limit(limit)
+        .all()
     )
-    if repository:
-        query = query.filter(WebhookEvent.repository_full_name == repository)
-    if event_type:
-        query = query.filter(WebhookEvent.event_type == event_type)
-    events = query.order_by(WebhookEvent.occurred_at.desc()).limit(limit).all()
     integrations = (
         db.query(Integration)
         .filter(
@@ -202,6 +301,9 @@ def deployment_context(
 
 @router.get("/workspaces/{workspace_id}/deployment-events", response_model=CursorPage[WebhookEventOut])
 def list_deployment_events(
+    repository: str | None = Query(default=None, max_length=200),
+    event_type: str | None = Query(default=None, max_length=80),
+    service_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     cursor: str | None = None,
     context: WorkspaceContext = Depends(require(Permission.SERVICES_READ)),
@@ -209,13 +311,25 @@ def list_deployment_events(
 ) -> CursorPage[WebhookEventOut]:
     from app.core.pagination import paginate
 
+    filters = _deployment_event_filters(context.workspace_id, repository=repository, event_type=event_type)
+    service_repository = None
+    if service_id is not None:
+        service_repository = _resolve_service_repository(db, context.workspace_id, service_id)
+        if not service_repository:
+            return CursorPage(items=[], next_cursor=None, has_more=False)
+        filters.append(WebhookEvent.repository_full_name == service_repository)
+
+    # Additive: no filters sends exactly the query this endpoint always sent.
     rows, next_cursor = paginate(
         db,
         WebhookEvent,
-        filters=[WebhookEvent.workspace_id == context.workspace_id],
+        filters=filters,
         order_column=WebhookEvent.received_at,
         limit=limit,
         cursor=cursor,
+        cursor_scope=_deployment_cursor_scope(
+            repository=repository, event_type=event_type, service_repository=service_repository
+        ),
     )
     return CursorPage(
         items=[WebhookEventOut.model_validate(row) for row in rows],

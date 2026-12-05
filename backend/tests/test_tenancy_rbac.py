@@ -156,3 +156,65 @@ def test_create_workspace_endpoint_creates_owner_membership(client, owner):
     )
     assert audit.status_code == 200
     assert audit.json()["items"]
+
+
+def test_service_repository_link_write_requires_services_write(client, make_tenant, create_service):
+    """Reading follows SERVICES_READ; writing the repository link follows SERVICES_WRITE."""
+    owner = make_tenant(workspace_name="RepoAlpha")
+    analyst = make_tenant(owner=owner, role=Role.SECURITY_ANALYST)
+    viewer = make_tenant(owner=owner, role=Role.VIEWER)
+    engineer = make_tenant(owner=owner, role=Role.ENGINEER)
+    service = create_service(owner, repository_full_name="acme/payments")
+    assert service["repository_full_name"] == "acme/payments"
+
+    # A read-only role can see the link but not change it.
+    assert client.get(analyst.url("/services"), headers=analyst.headers).status_code == 200
+    for tenant in (analyst, viewer):
+        denied = client.patch(
+            tenant.url(f"/services/{service['id']}"),
+            headers=tenant.headers,
+            json={"repository_full_name": "acme/other"},
+        )
+        assert denied.status_code == 403, (tenant.email, denied.text)
+
+    # An engineer holds SERVICES_WRITE and may link a repository.
+    allowed = client.patch(
+        engineer.url(f"/services/{service['id']}"),
+        headers=engineer.headers,
+        json={"repository_full_name": "acme/engineer-owned"},
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["repository_full_name"] == "acme/engineer-owned"
+
+
+def test_service_repository_link_is_tenant_scoped(client, make_tenant, create_service):
+    """Another tenant's service id is 404 on read, write and every deployment filter."""
+    alice = make_tenant(workspace_name="RepoBeta")
+    bob = make_tenant(workspace_name="RepoGamma")
+    service = create_service(alice, repository_full_name="acme/alice-only")
+
+    # Write: bob cannot re-link alice's service, and must not learn it exists.
+    patch = client.patch(
+        bob.url(f"/services/{service['id']}"),
+        headers=bob.headers,
+        json={"repository_full_name": "acme/bob"},
+    )
+    assert patch.status_code == 404, patch.text
+
+    # Deployment filters resolve the service inside bob's workspace only.
+    for path in ("/deployments", "/deployment-events"):
+        response = client.get(
+            bob.url(path),
+            headers=bob.headers,
+            params={"service_id": service["id"]},
+        )
+        assert response.status_code == 404, (path, response.text)
+        assert "alice-only" not in response.text
+
+    # The same id, read through alice's own workspace, still works.
+    own = client.get(
+        alice.url("/deployment-events"),
+        headers=alice.headers,
+        params={"service_id": service["id"]},
+    )
+    assert own.status_code == 200, own.text

@@ -64,6 +64,8 @@ class Service(UUIDMixin, TimestampMixin, Base):
         enum_column(ServiceStatus, "service_status"), nullable=False, default=ServiceStatus.UNKNOWN
     )
     owner_team: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    #: GitHub repository whose events count as deployment context for this service.
+    repository_full_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
