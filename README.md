@@ -177,9 +177,12 @@ frontend/
 ## Known gaps
 
 1. The three screens listed as "not built" above.
-2. No per-service or per-incident deployment link: `webhook_events` has no `service_id` and a
-   service has no repository link, so deployment context is workspace-level only.
-3. No cursor pagination on the filtered deployments endpoint; the screen shows a fixed newest-50
-   window and says so.
+2. No per-incident deployment link: incidents can hold a webhook event as evidence, but there is no
+   reverse "deployments for this incident" read. A service *can* now be linked to a GitHub
+   repository (`services.repository_full_name`) and both deployment reads accept `service_id`, so
+   the API resolves per-service context; the deployments screen does not offer that filter yet.
+3. `GET /deployments` has no cursor (the deployments screen shows a fixed newest-50 window and says
+   so). The cursor-paginated `GET /deployment-events` accepts `repository`, `event_type` and
+   `service_id`, and its cursor is bound to the filter set that minted it.
 4. No notification centre UI (endpoint `GET /workspaces/{id}/notifications` exists).
 5. The `CI` workflow runs on every pull request, but CodeQL still filters pull requests to `main`.
