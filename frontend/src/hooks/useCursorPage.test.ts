@@ -99,12 +99,13 @@ describe("useCursorPage", () => {
     await waitFor(() => expect(ids(result.current.items)).toEqual(["b"]));
 
     act(() => result.current.reload());
-    await waitFor(() => expect(result.current.pageNumber).toBe(1));
+    // The page counter resets immediately; wait for the refetched page itself.
+    await waitFor(() => expect(ids(result.current.items)).toEqual(["a"]));
 
     // Third call is the reload: page 1 again, and never the stale page-2 cursor.
     expect(load).toHaveBeenCalledTimes(3);
     expect(load.mock.calls[2][0]).toBeNull();
-    expect(ids(result.current.items)).toEqual(["a"]);
+    expect(result.current.pageNumber).toBe(1);
     expect(result.current.hasNewer).toBe(false);
   });
 
