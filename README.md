@@ -31,7 +31,7 @@ numbers.
 - **Backend** — Python 3.12 in the image (`requires-python >=3.11`), FastAPI 0.165+, SQLAlchemy 2.1+,
   Alembic, Postgres (SQLite for local dev/tests), Redis (optional in-process fallback), PyJWT,
   `hashlib.scrypt`, `cryptography.Fernet`, ReportLab.
-- **Frontend** — React 18.3, React Router 7.18, Vite 8.4, TypeScript 5.9 (strict), hand-written CSS.
+- **Frontend** — React 19.3, React Router 7.18, Vite 8.4, TypeScript 7.0 (strict), hand-written CSS.
 - **Ops** — Docker Compose (Postgres, Redis, api, worker, nginx-served frontend) and Makefile targets.
   Images: `python:3.12-slim-trixie` for the API/worker, `node:20-alpine` to build the frontend, served
   by `nginx:1.31-alpine3.23`.
