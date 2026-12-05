@@ -20,7 +20,8 @@ This README covers only how to run and verify what is in the repository today.
 | AI investigation with citation integrity checks | Implemented (`local-deterministic` by default) |
 | Background workers (health checks, alert evaluation) | Implemented |
 | Frontend: sign-in, register, overview, services + service detail, log explorer, alerts, incidents | Implemented |
-| Frontend: deployments, security, integrations, reports, settings | **Not built yet** — routes render an explicit "not built" screen that lists the endpoints already available |
+| Frontend: integrations (GitHub connect/test/revoke) and deployments (filterable event context) | Implemented |
+| Frontend: security, reports, settings | **Not built yet** — routes render an explicit "not built" screen that lists the endpoints already available |
 | GitHub OAuth / webhooks | Backend implemented, UI not built |
 
 Nothing in the UI is mocked: screens that do not exist say so rather than showing placeholder
@@ -142,7 +143,7 @@ backend/
 frontend/
   src/
     pages/        Login, Register, Overview, Services, ServiceDetail, Logs, Alerts, Incidents,
-                  IncidentDetail (+ Planned screen)
+                  IncidentDetail, Integrations, Deployments (+ Planned screen)
     components/   Layout, Toasts, UI primitives
     auth/         AuthContext (token + workspace selection)
     hooks/        useAsync, useCursorPage (keyset pagination), useToasts
@@ -175,6 +176,10 @@ frontend/
 
 ## Known gaps
 
-1. The five screens listed as "not built" above.
-2. No notification centre UI (endpoint `GET /workspaces/{id}/notifications` exists).
-3. The `CI` workflow runs on every pull request, but CodeQL still filters pull requests to `main`.
+1. The three screens listed as "not built" above.
+2. No per-service or per-incident deployment link: `webhook_events` has no `service_id` and a
+   service has no repository link, so deployment context is workspace-level only.
+3. No cursor pagination on the filtered deployments endpoint; the screen shows a fixed newest-50
+   window and says so.
+4. No notification centre UI (endpoint `GET /workspaces/{id}/notifications` exists).
+5. The `CI` workflow runs on every pull request, but CodeQL still filters pull requests to `main`.

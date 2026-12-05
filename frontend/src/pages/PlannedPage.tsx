@@ -8,12 +8,7 @@ import { Card, Notice, PageHeader } from "../components/ui";
  * never imply it is showing data it is not showing. Delete an entry from `SCREENS`
  * and add a real page the moment that view lands.
  */
-type ScreenKey =
-  | "deployments"
-  | "security"
-  | "integrations"
-  | "reports"
-  | "settings";
+type ScreenKey = "security" | "reports" | "settings";
 
 interface ScreenSpec {
   title: string;
@@ -23,20 +18,6 @@ interface ScreenSpec {
 }
 
 const SCREENS: Record<ScreenKey, ScreenSpec> = {
-  deployments: {
-    title: "Deployments",
-    subtitle: "Verified repository and deployment events, shown as context - never as proof of cause.",
-    api: [
-      "POST /webhooks/github with HMAC signature verification",
-      "GET /workspaces/{id}/deployments",
-      "Overview already surfaces the most recent verified deliveries",
-    ],
-    planned: [
-      "Delivery list with repository, ref, commit and actor",
-      "Timeline overlay against incidents in the same window",
-      "Link a deployment into an incident as evidence",
-    ],
-  },
   security: {
     title: "Security",
     subtitle: "Security-relevant signals alongside reliability signals.",
@@ -49,20 +30,6 @@ const SCREENS: Record<ScreenKey, ScreenSpec> = {
       "Audit explorer with actor, action and outcome filters",
       "Redaction volume trend per service",
       "Suspicious-ingestion and auth-failure views",
-    ],
-  },
-  integrations: {
-    title: "Integrations",
-    subtitle: "Least-privilege source-control connections.",
-    api: [
-      "GitHub OAuth handshake with configurable scopes (default read:user repo:status)",
-      "Integration secrets encrypted at rest with a dedicated key",
-      "Webhook deliveries recorded with signature-verification outcome",
-    ],
-    planned: [
-      "Connect and revoke flows with the granted scope shown",
-      "Delivery log with rejection reasons",
-      "Repository selection scoped to a single workspace",
     ],
   },
   reports: {
@@ -124,10 +91,12 @@ export default function PlannedPage({ screen }: { screen: ScreenKey }) {
       <Card title="Working views today">
         <p style={{ margin: 0 }}>
           <Link to="/">Overview</Link>, <Link to="/services">Services</Link>,{" "}
-          <Link to="/logs">Logs</Link>, <Link to="/alerts">Alerts</Link> and{" "}
-          <Link to="/incidents">Incidents</Link> are implemented end to end, including the service
-          registration form, the ingestion-key reveal, the log explorer, the alert queue and the
-          incident room with its timeline, evidence and AI panel.
+          <Link to="/logs">Logs</Link>, <Link to="/alerts">Alerts</Link>,{" "}
+          <Link to="/incidents">Incidents</Link>, <Link to="/integrations">Integrations</Link> and{" "}
+          <Link to="/deployments">Deployments</Link> are implemented end to end, including the
+          service detail and health history, the ingestion-key reveal, the log explorer, the alert
+          queue, the incident room with its timeline, evidence and AI panel, the GitHub connection
+          flow and the deployment-context table.
         </p>
       </Card>
     </div>
