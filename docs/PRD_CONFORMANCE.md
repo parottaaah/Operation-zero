@@ -5,15 +5,15 @@
 - **PRD:** `operation_zero_product_requirements_document.md` (repo root)
 - **Scope:** the 10 MVP acceptance criteria, the 16 core entities and the core API surface in PRD §6 and §9, checked against the backend, tests, frontend routes and CI.
 - **This document is read-only evidence.** It does not change application code.
-- **Last verified:** 2026-12-05 at `ea78796` (service detail and health history). Frontend, measured
-  on this commit: `cd frontend && npm test` → **6 files, 60 tests passed**; `npm run build` passes
-  (bundle 360.50 kB raw / 107.08 kB gzip); `npm audit --omit=dev` → 0 vulnerabilities. Routes:
-  5 of the 10 navigation views are real screens (Overview, Services, Logs, Alerts, Incidents), and
-  they now include the **service detail** route and the incident detail route, plus the two auth
-  screens; **5 routes still render `PlannedPage`** (Deployments, Security, Integrations, Reports,
-  Settings). The notification centre is still absent. The backend suite was not re-run for this
-  change: no backend file is touched by it (last recorded run: **111 passed, 1 skipped** at
-  `eb83aa3`).
+- **Last verified:** 2026-12-05 at `302bb8b` (integrations and deployments screens). Frontend,
+  measured on this commit: `cd frontend && npm test` → **8 files, 83 tests passed**;
+  `npm run build` passes (bundle 372.32 kB raw / 109.32 kB gzip, up from 360.50 kB / 107.08 kB at
+  `e3c9492`); `npm audit --omit=dev` → 0 vulnerabilities. Routes: 7 of the 10 navigation views are
+  real screens (Overview, Services, Logs, Alerts, Incidents, Integrations, Deployments), plus the
+  service-detail and incident-detail routes and the two auth screens; **3 routes still render
+  `PlannedPage`** (Security, Reports, Settings). The notification centre is still absent. The
+  backend suite was not re-run for this change: no backend file is touched by it (last recorded
+  run: **111 passed, 1 skipped** at `eb83aa3`).
 - **Single source of truth:** this document owns the current test count and screen status.
   `README.md` links here instead of repeating a number.
 
@@ -203,7 +203,8 @@ Additional follow-ups opened after this audit:
 
 ## 5b. UI completion update (post-#38)
 
-Verified 2026-12-05 at `ea78796` (service detail), on top of `eb83aa3` (incident room).
+Verified 2026-12-05 at `302bb8b` (integrations and deployments), on top of `ea78796` (service
+detail) and `eb83aa3` (incident room).
 
 | Area | Status | Evidence |
 | :--- | :---: | :--- |
@@ -216,10 +217,10 @@ Verified 2026-12-05 at `ea78796` (service detail), on top of `eb83aa3` (incident
 | Integrations | **PASS** | `frontend/src/pages/IntegrationsPage.tsx`; connect/test/revoke gated by `INTEGRATIONS_WRITE`, webhook contract card |
 | Security, Reports, Settings | **MISSING** | `frontend/src/App.tsx` renders `PlannedPage` |
 
-Frontend build at `ea78796`: `npm run build` passes with the stack in `frontend/package.json`
+Frontend build at `302bb8b`: `npm run build` passes with the stack in `frontend/package.json`
 (TypeScript 7.0, Vite 8.4, React 19.3, React Router 7.18). Frontend unit tests exist since #48:
-`npm test` runs Vitest + Testing Library over 6 files. CI is green on `main` for `CI` and
-`CodeQL` at `2ac4473`.
+`npm test` runs Vitest + Testing Library over **8 files / 83 tests**. CI was green on `main` for
+`CI` and `CodeQL` at `e3c9492` (the #50 squash); this branch's own run is reported on its PR.
 
 **Remaining screens:** 3 planned views (security, reports, settings), plus the notification
 centre.
